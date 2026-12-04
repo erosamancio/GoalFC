@@ -57,7 +57,7 @@ Outros comandos:
 
 O jogo é um único processo Node que serve as páginas e o WebSocket na mesma porta (`PORT`, padrão 3000). Qualquer serviço que rode Node ou Docker e aceite WebSocket serve. Rode **uma instância só**: as salas ficam na memória do processo.
 
-**Render (tem plano gratuito):** crie um *Web Service* apontando para este repositório, com
+**Render (tem plano gratuito):** o arquivo `render.yaml` já descreve o serviço. Entre em https://render.com/deploy?repo=https://github.com/erosamancio/goalfc, faça login com o GitHub, dê acesso ao repositório e confirme. Ou crie um *Web Service* à mão, com
 - Build command: `npm ci && npm run build`
 - Start command: `npm start`
 
