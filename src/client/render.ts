@@ -1,4 +1,4 @@
-import { FIELD, KICK, MATCH } from '../game/constants';
+import { FIELD, KICK } from '../game/constants';
 import { kickLevel, type MatchState, type Player, type Side } from '../game/match';
 
 const COLORS = {
@@ -58,6 +58,29 @@ const drawPitch = (ctx: CanvasRenderingContext2D): void => {
   ctx.strokeRect(w, goalTop, goalDepth, goalWidth);
 };
 
+export type Banner = { title: string; subtitle: string; color?: string };
+
+/** O que muda entre o modo local e o online: textos do placar, faixas e quem é você. */
+export type View = {
+  labels: [string, string];
+  you: Side | null;
+  endSubtitle: string;
+  banner: Banner | null;
+  corner: string | null;
+};
+
+const drawYouMarker = (ctx: CanvasRenderingContext2D, player: Player): void => {
+  const { x, y } = player.position;
+  const top = y - player.radius - 14;
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.moveTo(x - 8, top - 10);
+  ctx.lineTo(x + 8, top - 10);
+  ctx.lineTo(x, top);
+  ctx.closePath();
+  ctx.fill();
+};
+
 const drawPlayer = (ctx: CanvasRenderingContext2D, player: Player): void => {
   const { x, y } = player.position;
   const color = COLORS.teams[player.side];
@@ -109,7 +132,7 @@ const formatTime = (seconds: number): string => {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 };
 
-const drawHud = (ctx: CanvasRenderingContext2D, state: MatchState): void => {
+const drawHud = (ctx: CanvasRenderingContext2D, state: MatchState, view: View): void => {
   const centerX = FIELD.width / 2;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -125,10 +148,16 @@ const drawHud = (ctx: CanvasRenderingContext2D, state: MatchState): void => {
   ctx.font = '600 16px system-ui, sans-serif';
   ctx.textAlign = 'left';
   ctx.fillStyle = COLORS.teams[0];
-  ctx.fillText('Azul: WASD + Espaço (segure para carregar)', 0, -HUD / 2);
+  ctx.fillText(view.labels[0], 0, -HUD / 2);
   ctx.textAlign = 'right';
   ctx.fillStyle = COLORS.teams[1];
-  ctx.fillText('Vermelho: setas + Enter', FIELD.width, -HUD / 2);
+  ctx.fillText(view.labels[1], FIELD.width, -HUD / 2);
+
+  if (view.corner) {
+    ctx.font = '600 14px system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(245,245,244,0.6)';
+    ctx.fillText(view.corner, FIELD.width, FIELD.height + 22);
+  }
 };
 
 const drawBanner = (ctx: CanvasRenderingContext2D, title: string, subtitle: string, color: string): void => {
@@ -145,7 +174,10 @@ const drawBanner = (ctx: CanvasRenderingContext2D, title: string, subtitle: stri
 
 const teamColor = (side: Side | null): string => (side === null ? COLORS.text : COLORS.teams[side]);
 
-export const render = (canvas: HTMLCanvasElement, state: MatchState): void => {
+export const teamName = (side: Side): string => COLORS.teamNames[side];
+export { teamColor };
+
+export const render = (canvas: HTMLCanvasElement, state: MatchState, view: View): void => {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
@@ -160,14 +192,16 @@ export const render = (canvas: HTMLCanvasElement, state: MatchState): void => {
 
   drawPitch(ctx);
   state.players.forEach((player) => drawPlayer(ctx, player));
+  if (view.you !== null) drawYouMarker(ctx, state.players[view.you]);
   drawBall(ctx, state);
-  drawHud(ctx, state);
+  drawHud(ctx, state, view);
 
-  if (state.phase === 'goal' && state.lastScorer !== null) {
+  if (view.banner) {
+    drawBanner(ctx, view.banner.title, view.banner.subtitle, view.banner.color ?? COLORS.text);
+  } else if (state.phase === 'goal' && state.lastScorer !== null) {
     drawBanner(ctx, 'GOL!', `Ponto do ${COLORS.teamNames[state.lastScorer]}`, teamColor(state.lastScorer));
-  }
-  if (state.phase === 'ended') {
+  } else if (state.phase === 'ended') {
     const title = state.winner === null ? 'Empate' : `${COLORS.teamNames[state.winner]} venceu!`;
-    drawBanner(ctx, title, `Aperte R para jogar de novo · ${MATCH.goalsToWin} gols ou ${MATCH.durationSeconds / 60} min`, teamColor(state.winner));
+    drawBanner(ctx, title, view.endSubtitle, teamColor(state.winner));
   }
 };

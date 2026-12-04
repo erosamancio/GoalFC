@@ -1,0 +1,13 @@
+# Blueprint do Render: um Web Service grátis que serve o jogo e o WebSocket na mesma porta.
+services:
+  - type: web
+    name: goalfc
+    runtime: node
+    plan: free
+    region: virginia
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
