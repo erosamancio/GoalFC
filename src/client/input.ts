@@ -12,7 +12,11 @@ const KEY_MAPS: [KeyMap, KeyMap] = [
 const pressed = new Set<string>();
 const GAME_KEYS = new Set(KEY_MAPS.flatMap((map) => [map.up, map.down, map.left, map.right, ...map.kick]));
 
+let listening = false;
+
 export const listenToKeyboard = (target: Window): void => {
+  if (listening) return;
+  listening = true;
   target.addEventListener('keydown', (event) => {
     if (GAME_KEYS.has(event.code)) event.preventDefault();
     pressed.add(event.code);
@@ -32,3 +36,13 @@ const readPlayer = (map: KeyMap): PlayerInput => ({
 });
 
 export const readInputs = (): [PlayerInput, PlayerInput] => [readPlayer(KEY_MAPS[0]), readPlayer(KEY_MAPS[1])];
+
+/** No modo online cada aparelho controla um só botão: vale WASD ou setas, Espaço ou Enter. */
+export const readAnyKeys = (): PlayerInput => {
+  const [first, second] = readInputs();
+  const move = vec(first.move.x + second.move.x, first.move.y + second.move.y);
+  return {
+    move: vec(Math.sign(move.x), Math.sign(move.y)),
+    kickHeld: first.kickHeld || second.kickHeld,
+  };
+};

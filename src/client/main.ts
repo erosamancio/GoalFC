@@ -1,33 +1,48 @@
-import { DT } from '../game/constants';
-import { createMatch, stepMatch } from '../game/match';
-import { isPressed, listenToKeyboard, readInputs } from './input';
+import { normalizeRoomCode, ROOM_CODE_LENGTH } from '../shared/protocol';
+import { startLocal } from './local';
+import { type OnlineIntent, startOnline } from './online';
 import { render, resizeCanvas } from './render';
-import { playEvents } from './sound';
+import { createMatch } from '../game/match';
+import { isTouchDevice } from './touch';
+import { hidePanel, showMenu } from './ui';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game');
 if (!canvas) throw new Error('Canvas #game não encontrado');
 
-let match = createMatch();
-let accumulator = 0;
-let lastTime = performance.now();
-
-listenToKeyboard(window);
 resizeCanvas(canvas);
 window.addEventListener('resize', () => resizeCanvas(canvas));
 
-// Física em passo fixo (60 Hz), igual ao que o servidor vai rodar na etapa online.
-const frame = (now: number): void => {
-  accumulator += Math.min(0.25, (now - lastTime) / 1000);
-  lastTime = now;
-
-  if (match.phase === 'ended' && isPressed('KeyR')) match = createMatch();
-
-  while (accumulator >= DT) {
-    playEvents(stepMatch(match, readInputs(), DT));
-    accumulator -= DT;
+/** No celular, tenta tela cheia e paisagem. Só funciona a partir de um toque, e nem todo navegador deixa. */
+const goFullscreen = async (): Promise<void> => {
+  if (!isTouchDevice() || document.fullscreenElement) return;
+  try {
+    await document.documentElement.requestFullscreen?.();
+    await (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape');
+  } catch {
+    // Sem tela cheia o jogo funciona igual.
   }
-  render(canvas, match);
-  requestAnimationFrame(frame);
 };
 
-requestAnimationFrame(frame);
+const play = (intent: OnlineIntent): void => {
+  void goFullscreen();
+  startOnline(canvas, intent, menu);
+};
+
+const menu = (notice = ''): void => {
+  render(canvas, createMatch(), { labels: ['', ''], you: null, endSubtitle: '', banner: null, corner: null });
+  showMenu(
+    {
+      create: () => play({ kind: 'create' }),
+      join: (code) => play({ kind: 'join', code }),
+      local: () => {
+        hidePanel();
+        startLocal(canvas);
+      },
+    },
+    notice,
+  );
+};
+
+const linkedCode = normalizeRoomCode(new URLSearchParams(location.search).get('sala') ?? '');
+if (linkedCode.length === ROOM_CODE_LENGTH) startOnline(canvas, { kind: 'join', code: linkedCode }, menu);
+else menu();
