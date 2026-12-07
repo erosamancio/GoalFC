@@ -32,31 +32,52 @@ const closestPointOnSegment = (p: Vec, { a, b }: Segment): Vec => {
   return add(a, scale(ab, t));
 };
 
-/** Faz a bola quicar nas paredes e nas traves (as pontas dos segmentos). */
-export const collideBallWithWalls = (ball: Body): boolean => {
-  let bounced = false;
+const GOAL_TOP = (FIELD.height - FIELD.goalWidth) / 2;
+const GOAL_BOTTOM = (FIELD.height + FIELD.goalWidth) / 2;
+const isPost = (point: Vec): boolean =>
+  (point.x === 0 || point.x === FIELD.width) && (point.y === GOAL_TOP || point.y === GOAL_BOTTOM);
+
+export type WallHit = 'post' | 'wall' | null;
+
+/**
+ * Empurra um círculo para fora das paredes e das traves (as pontas dos segmentos).
+ * Devolve 'post' se bateu numa trave, 'wall' numa parede e null se não bateu.
+ */
+const collideWithWalls = (body: Body, restitution: number): WallHit => {
+  let hit: WallHit = null;
   for (const wall of WALLS) {
-    const closest = closestPointOnSegment(ball.position, wall);
-    const offset = sub(ball.position, closest);
+    const closest = closestPointOnSegment(body.position, wall);
+    const offset = sub(body.position, closest);
     const distance = length(offset);
-    if (distance === 0 || distance >= ball.radius) continue;
+    if (distance === 0 || distance >= body.radius) continue;
 
     const normal = scale(offset, 1 / distance);
-    ball.position = add(closest, scale(normal, ball.radius));
-    const approachSpeed = dot(ball.velocity, normal);
+    body.position = add(closest, scale(normal, body.radius));
+    const approachSpeed = dot(body.velocity, normal);
     if (approachSpeed < 0) {
-      ball.velocity = sub(ball.velocity, scale(normal, (1 + BALL.wallRestitution) * approachSpeed));
-      bounced = true;
+      body.velocity = sub(body.velocity, scale(normal, (1 + restitution) * approachSpeed));
+      if (hit !== 'post') hit = isPost(closest) ? 'post' : 'wall';
     }
   }
-  return bounced;
+  return hit;
 };
 
-/** Os botões ficam dentro do campo e não entram nas balizas. */
+/** Faz a bola quicar nas paredes e nas traves. */
+export const collideBallWithWalls = (ball: Body): WallHit => collideWithWalls(ball, BALL.wallRestitution);
+
+/**
+ * Os botões ficam dentro do campo, mas podem entrar na própria baliza (ou na do adversário)
+ * para salvar uma bola em cima da linha. As traves são sólidas para eles também.
+ */
 export const keepPlayerInField = (player: Body): void => {
+  collideWithWalls(player, 0);
+  // Rede de segurança: nunca deixa o botão escapar do contorno por um passo grande demais.
   const r = player.radius;
+  const insideGoalMouth = player.position.y > GOAL_TOP && player.position.y < GOAL_BOTTOM;
+  const minX = insideGoalMouth ? -FIELD.goalDepth + r : r;
+  const maxX = insideGoalMouth ? FIELD.width + FIELD.goalDepth - r : FIELD.width - r;
   const { x, y } = player.position;
-  const clampedX = Math.max(r, Math.min(FIELD.width - r, x));
+  const clampedX = Math.max(minX, Math.min(maxX, x));
   const clampedY = Math.max(r, Math.min(FIELD.height - r, y));
   if (clampedX !== x) player.velocity = vec(0, player.velocity.y);
   if (clampedY !== y) player.velocity = vec(player.velocity.x, 0);

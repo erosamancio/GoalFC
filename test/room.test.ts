@@ -42,7 +42,7 @@ test('terceiro jogador recebe sala cheia', () => {
 test('as entradas movem o botão e o servidor confirma a sequência', () => {
   const { room, blue } = startedRoom();
   const startX = room.snapshot.match.players[0].position.x;
-  room.receiveInputs(0, blue, [[1, 1, 0, 0], [2, 1, 0, 0], [3, 1, 0, 0]]);
+  room.receiveInputs(0, blue, [[1, 1, 0, 0, 0, 0], [2, 1, 0, 0, 0, 0], [3, 1, 0, 0, 0, 0]]);
   runSeconds(room, 0.1);
   assert.ok(room.snapshot.match.players[0].position.x > startX);
   const snap = blue.inbox.filter((m) => m.t === 'snap').at(-1);
@@ -54,7 +54,7 @@ test('entradas de uma conexão antiga são ignoradas', () => {
   const { room, blue, blueToken } = startedRoom();
   room.join(fakeConnection(), blueToken);
   const before = room.snapshot.match.players[0].position.x;
-  room.receiveInputs(0, blue, [[1, 1, 0, 0]]);
+  room.receiveInputs(0, blue, [[1, 1, 0, 0, 0, 0]]);
   runSeconds(room, 0.1);
   assert.equal(room.snapshot.match.players[0].position.x, before);
 });
@@ -126,6 +126,12 @@ test('o protocolo rejeita mensagens malformadas e limita valores', () => {
   assert.equal(parseClientMessage('{'), null);
   assert.equal(parseClientMessage('{"t":"hack"}'), null);
   assert.equal(parseClientMessage('{"t":"input","frames":[[1,"x",0,0]]}'), null);
-  assert.deepEqual(parseClientMessage('{"t":"input","frames":[[1,5,-9,1]]}'), { t: 'input', frames: [[1, 1, -1, 1]] });
+  assert.deepEqual(parseClientMessage('{"t":"input","frames":[[1,5,-9,1,0.5,-3]]}'), {
+    t: 'input',
+    frames: [[1, 1, -1, 1, 0.5, -1]],
+  });
+  // Cliente antigo, sem mira: vale, e chuta na direção da bola.
+  assert.deepEqual(parseClientMessage('{"t":"input","frames":[[1,0,0,1]]}'), { t: 'input', frames: [[1, 0, 0, 1, 0, 0]] });
+  assert.equal(parseClientMessage('{"t":"input","frames":[[1,0,0,1,"x",0]]}'), null);
   assert.deepEqual(parseClientMessage('{"t":"join","code":"ab-c9z"}'), { t: 'join', code: 'ABC9', token: undefined });
 });

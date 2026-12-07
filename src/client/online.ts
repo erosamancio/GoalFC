@@ -1,10 +1,12 @@
 import { DT, KICK } from '../game/constants';
 import { createMatch, type MatchEvent, type MatchState, type PlayerInput, type Side, stepMatch } from '../game/match';
 import { add, length, scale, sub, type Vec, vec } from '../game/vec';
+import { clearEffects, playEffects } from './effects';
 import type { InputFrame, RoomInfo, ServerMessage } from '../shared/protocol';
 import { readAnyKeys, listenToKeyboard } from './input';
 import { Link } from './net';
 import { type Banner, render, teamColor, teamName, type View } from './render';
+import { blendPositions, type Positions, positionsOf, withPositions } from './smooth';
 import { playEvents } from './sound';
 import { isTouchDevice, TouchControls } from './touch';
 import { hidePanel, showEnd, showMessage, showWaiting } from './ui';
@@ -14,13 +16,20 @@ export type OnlineIntent = { kind: 'create' } | { kind: 'join'; code: string };
 type Session = { code: string; token: string };
 
 const SESSION_KEY = 'goalfc:session';
-/** Correções de predição maiores que isso são teletransportes (gol, reinício): sem suavizar. */
-const SNAP_DISTANCE = 80;
+/**
+ * Correções de predição maiores que isso são teletransportes (gol, reinício): sem suavizar.
+ * A bola tem limite maior: com ping alto, um chute do adversário chega atrasado e a
+ * correção dela é grande, mas ainda deve deslizar em vez de pular.
+ */
+const SNAP_DISTANCE = [80, 80, 240];
 /** Quão rápido o erro de predição some da tela (por segundo). */
 const SMOOTHING_RATE = 12;
 const MAX_PENDING = 120;
 const MAX_FRAMES_PER_SEND = 16;
-const NEUTRAL: PlayerInput = { move: vec(), kickHeld: false };
+const NEUTRAL: PlayerInput = { move: vec(), aim: vec(), kickHeld: false };
+
+/** Três casas bastam para o joystick e deixam a mensagem bem menor. */
+const round3 = (value: number): number => Math.round(value * 1000) / 1000;
 
 const loadSession = (): Session | null => {
   try {
@@ -40,9 +49,11 @@ export const roomLink = (code: string): string => `${location.origin}${location.
 
 const other = (side: Side): Side => (side === 0 ? 1 : 0);
 
-const toInput = (frame: InputFrame): PlayerInput => ({ move: vec(frame[1], frame[2]), kickHeld: frame[3] === 1 });
-
-const positionsOf = (state: MatchState): Vec[] => [state.players[0].position, state.players[1].position, state.ball.position];
+const toInput = (frame: InputFrame): PlayerInput => ({
+  move: vec(frame[1], frame[2]),
+  aim: vec(frame[4], frame[5]),
+  kickHeld: frame[3] === 1,
+});
 
 /**
  * Partida online. O servidor é a autoridade; aqui o cliente prevê o próprio movimento
@@ -65,6 +76,9 @@ class OnlineMatch {
   private seq = 0;
   private opponentInput: PlayerInput = NEUTRAL;
   private offsets: Vec[] = [vec(), vec(), vec()];
+  /** Posições do tick anterior da predição, para interpolar entre ticks. */
+  private previous: Positions | null = null;
+  private accumulator = 0;
   private panelKey = '';
   private running = true;
   private exitArmed = false;
@@ -98,15 +112,15 @@ class OnlineMatch {
       onStateChange: () => this.updatePanel(),
     });
 
+    clearEffects();
     let last = performance.now();
-    let accumulator = 0;
     const frame = (now: number): void => {
       if (!this.running) return;
       const elapsed = Math.min(0.25, (now - last) / 1000);
       last = now;
-      accumulator += elapsed;
-      while (accumulator >= DT) {
-        accumulator -= DT;
+      this.accumulator += elapsed;
+      while (this.accumulator >= DT) {
+        this.accumulator -= DT;
         this.tick();
       }
       this.flushInputs();
@@ -163,9 +177,10 @@ class OnlineMatch {
   private applySnapshot(message: Extract<ServerMessage, { t: 'snap' }>): void {
     const me = this.side;
     if (me === null) return;
-    playEvents(message.events.filter((event) => !(event.type === 'kick' && event.side === me)));
-    const [ox, oy, ok] = message.inputs[other(me)];
-    this.opponentInput = { move: vec(ox, oy), kickHeld: ok === 1 };
+    const remoteEvents = message.events.filter((event) => !(event.type === 'kick' && event.side === me));
+    playEvents(remoteEvents);
+    const [ox, oy, ok, oax, oay] = message.inputs[other(me)];
+    this.opponentInput = { move: vec(ox, oy), aim: vec(oax, oay), kickHeld: ok === 1 };
     this.pending = this.pending.filter((frame) => frame[0] > message.ack);
 
     const before = this.predicted ? positionsOf(this.predicted) : null;
@@ -174,11 +189,17 @@ class OnlineMatch {
       for (const frame of this.pending) stepMatch(predicted, this.inputsFor(toInput(frame)), DT);
     }
     this.predicted = predicted;
+    playEffects(remoteEvents, predicted);
 
     if (!before) return;
+    const previous = this.previous;
     positionsOf(predicted).forEach((position, index) => {
-      const offset = add(this.offsets[index], sub(before[index], position));
-      this.offsets[index] = length(offset) > SNAP_DISTANCE ? vec() : offset;
+      const correction = sub(position, before[index]);
+      const offset = sub(this.offsets[index], correction);
+      const teleport = length(offset) > SNAP_DISTANCE[index];
+      this.offsets[index] = teleport ? vec() : offset;
+      // O tick anterior anda junto com a correção, para a interpolação não dar um tranco.
+      if (previous) previous[index] = teleport ? position : add(previous[index], correction);
     });
   }
 
@@ -190,7 +211,11 @@ class OnlineMatch {
     const keys = readAnyKeys();
     const touch = this.touch.read();
     const touchMoving = touch.move.x !== 0 || touch.move.y !== 0;
-    return { move: touchMoving ? touch.move : keys.move, kickHeld: touch.kickHeld || keys.kickHeld };
+    return {
+      move: touchMoving ? touch.move : keys.move,
+      aim: touch.kickHeld || touchMoving ? touch.aim : keys.aim,
+      kickHeld: touch.kickHeld || keys.kickHeld,
+    };
   }
 
   /** Um tick de 1/60 s: lê o controle, manda ao servidor e já aplica na predição. */
@@ -198,15 +223,25 @@ class OnlineMatch {
     if (this.room?.status !== 'playing' || !this.predicted || this.side === null || this.link.state !== 'open') return;
     const input = this.readLocalInput();
     this.seq += 1;
-    const frame: InputFrame = [this.seq, input.move.x, input.move.y, input.kickHeld ? 1 : 0];
+    const frame: InputFrame = [
+      this.seq,
+      round3(input.move.x),
+      round3(input.move.y),
+      input.kickHeld ? 1 : 0,
+      round3(input.aim.x),
+      round3(input.aim.y),
+    ];
     this.pending.push(frame);
     if (this.pending.length > MAX_PENDING) this.pending.shift();
     this.outbox.push(frame);
 
-    const events = stepMatch(this.predicted, this.inputsFor(input), DT);
+    this.previous = positionsOf(this.predicted);
+    const events = stepMatch(this.predicted, this.inputsFor(toInput(frame)), DT);
     const me = this.side;
-    // O som do próprio chute sai na hora; o resto vem do servidor.
-    playEvents(events.filter((event): event is MatchEvent => event.type === 'kick' && event.side === me));
+    // O som e o efeito do próprio chute saem na hora; o resto vem do servidor.
+    const mine = events.filter((event): event is MatchEvent => event.type === 'kick' && event.side === me);
+    playEvents(mine);
+    playEffects(mine, this.predicted);
   }
 
   private flushInputs(): void {
@@ -225,7 +260,7 @@ class OnlineMatch {
     // Ao sair da aba o botão para: senão o servidor repetiria a última direção.
     this.touch.reset();
     this.seq += 1;
-    this.link.send({ t: 'input', frames: [[this.seq, 0, 0, 0]] });
+    this.link.send({ t: 'input', frames: [[this.seq, 0, 0, 0, 0, 0]] });
   };
 
   private roomTimer(): number {
@@ -260,7 +295,7 @@ class OnlineMatch {
     }
     const ping = this.link.rtt === null ? '' : `ping ${Math.round(this.link.rtt)} ms`;
     const room = this.room ? `sala ${this.room.code}` : '';
-    const hint = isTouchDevice() ? '' : 'WASD ou setas · Espaço ou Enter chuta';
+    const hint = isTouchDevice() ? '' : 'WASD anda · setas miram e chutam (segure e solte)';
     return {
       labels,
       you: me,
@@ -272,15 +307,11 @@ class OnlineMatch {
 
   private draw(): void {
     const base = this.predicted ?? createMatch();
-    const display: MatchState = {
-      ...base,
-      players: [
-        { ...base.players[0], position: add(base.players[0].position, this.offsets[0]) },
-        { ...base.players[1], position: add(base.players[1].position, this.offsets[1]) },
-      ],
-      ball: { ...base.ball, position: add(base.ball.position, this.offsets[2]) },
-    };
-    render(this.canvas, display, this.view());
+    const current = positionsOf(base);
+    const playing = this.room?.status === 'playing';
+    const blended = playing && this.previous ? blendPositions(this.previous, current, this.accumulator / DT) : current;
+    const shown = blended.map((position, index) => add(position, this.offsets[index])) as Positions;
+    render(this.canvas, withPositions(base, shown), this.view());
     if (this.side !== null) {
       const fullCharge = KICK.levelThresholds[KICK.levelThresholds.length - 1];
       this.touch.setCharge(Math.min(1, base.players[this.side].kickCharge / fullCharge));
