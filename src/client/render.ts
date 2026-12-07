@@ -236,6 +236,15 @@ const layoutFor = (canvas: HTMLCanvasElement): Layout => {
   };
 };
 
+/** Converte um ponto da tela (clientX/clientY) para coordenadas do campo. */
+export const screenToWorld = (canvas: HTMLCanvasElement, clientX: number, clientY: number): { x: number; y: number } => {
+  const rect = canvas.getBoundingClientRect();
+  const layout = layoutFor(canvas);
+  const px = (clientX - rect.left) * (canvas.width / rect.width);
+  const py = (clientY - rect.top) * (canvas.height / rect.height);
+  return { x: (px - layout.offsetX) / layout.zoom, y: (py - layout.offsetY) / layout.zoom };
+};
+
 /** O gramado não muda: é desenhado uma vez numa tela escondida e só copiado a cada quadro. */
 let pitchCache: { canvas: HTMLCanvasElement; key: string } | null = null;
 

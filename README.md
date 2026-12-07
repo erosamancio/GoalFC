@@ -14,7 +14,7 @@ Etapa 2: modo online. Cada jogador joga no próprio aparelho (PC ou celular), nu
 
 | Aparelho | Mover | Chutar |
 | --- | --- | --- |
-| PC | WASD | Setas: segure para mirar e carregar, solte para chutar. Duas setas juntas miram na diagonal |
+| PC | WASD | Mouse: aponte para onde quer chutar, segure o clique para carregar e solte para chutar. As setas também funcionam (segure para mirar e carregar, solte para chutar; duas juntas miram na diagonal) |
 | Celular | Joystick: encoste o polegar em qualquer lugar da metade esquerda | Botão CHUTE (segure para carregar). A mira é a direção do joystick; sem joystick, vai na direção da bola |
 
 Enquanto o chute carrega aparece uma seta mostrando para onde a bola vai. Ela fica forte quando a bola está ao alcance; fraca, ainda não dá para chutar. Se você soltar um instante antes de encostar na bola, o chute ainda sai. Dá para entrar no gol para salvar uma bola em cima da linha.
@@ -28,7 +28,7 @@ No menu, **Jogar local** abre o protótipo com os dois no mesmo teclado:
 | Jogador | Mover | Mirar e chutar |
 | --- | --- | --- |
 | Azul (esquerda) | WASD | T F G H |
-| Vermelho (direita) | I J K L | Setas |
+| Vermelho (direita) | I J K L | Setas ou mouse |
 
 Segure a mira para carregar (o anel e a seta mudam de amarelo para laranja e vermelho) e solte perto da bola. A partida termina com 5 gols ou 3 minutos; empate no fim do tempo vira **gol de ouro**. Aperte **R** para jogar de novo.
 
