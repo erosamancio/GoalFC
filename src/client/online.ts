@@ -8,6 +8,7 @@ import { Link } from './net';
 import { type Banner, render, teamColor, teamName, type View } from './render';
 import { blendPositions, type Positions, positionsOf, withPositions } from './smooth';
 import { playEvents } from './sound';
+import { MouseAim } from './mouse';
 import { isTouchDevice, TouchControls } from './touch';
 import { hidePanel, showEnd, showMessage, showWaiting } from './ui';
 
@@ -64,6 +65,7 @@ class OnlineMatch {
   private readonly canvas: HTMLCanvasElement;
   private readonly link: Link;
   private readonly touch: TouchControls;
+  private readonly mouse: MouseAim;
   private readonly onExit: (notice?: string) => void;
   private readonly intent: OnlineIntent;
   private session: Session | null;
@@ -94,6 +96,7 @@ class OnlineMatch {
     const touchRoot = document.querySelector<HTMLElement>('#touch');
     if (!touchRoot) throw new Error('#touch não encontrado');
     this.touch = new TouchControls(touchRoot);
+    this.mouse = new MouseAim(canvas);
     this.touch.show(isTouchDevice());
     listenToKeyboard(window);
 
@@ -210,11 +213,17 @@ class OnlineMatch {
   private readLocalInput(): PlayerInput {
     const keys = readAnyKeys();
     const touch = this.touch.read();
+    const me = this.side === null || !this.predicted ? null : this.predicted.players[this.side];
+    const mouse = me ? this.mouse.read(me.position) : { aim: vec(), held: false };
     const touchMoving = touch.move.x !== 0 || touch.move.y !== 0;
+    // Quem estiver segurando decide a mira: toque, depois setas, depois mouse.
+    let aim = mouse.aim;
+    if (touch.kickHeld || touchMoving) aim = touch.aim;
+    else if (keys.kickHeld) aim = keys.aim;
     return {
       move: touchMoving ? touch.move : keys.move,
-      aim: touch.kickHeld || touchMoving ? touch.aim : keys.aim,
-      kickHeld: touch.kickHeld || keys.kickHeld,
+      aim,
+      kickHeld: touch.kickHeld || keys.kickHeld || mouse.held,
     };
   }
 
@@ -295,7 +304,7 @@ class OnlineMatch {
     }
     const ping = this.link.rtt === null ? '' : `ping ${Math.round(this.link.rtt)} ms`;
     const room = this.room ? `sala ${this.room.code}` : '';
-    const hint = isTouchDevice() ? '' : 'WASD anda · setas miram e chutam (segure e solte)';
+    const hint = isTouchDevice() ? '' : 'WASD anda · mouse mira, clique segura e solta para chutar (ou setas)';
     return {
       labels,
       you: me,
@@ -369,6 +378,7 @@ class OnlineMatch {
     this.link.send({ t: 'leave' });
     this.link.close();
     this.touch.show(false);
+    this.mouse.dispose();
     if (this.exitButton) this.exitButton.hidden = true;
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     saveSession(null);
