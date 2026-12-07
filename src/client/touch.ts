@@ -27,6 +27,7 @@ export class TouchControls {
   private stickPointer: number | null = null;
   private origin = vec();
   private direction = vec();
+  private aim = vec();
   private kickPointer: number | null = null;
 
   constructor(root: HTMLElement) {
@@ -70,8 +71,15 @@ export class TouchControls {
     return this.stickPointer !== null || this.kickPointer !== null;
   }
 
+  /**
+   * No toque a mira é a direção do joystick (e fica guardada se o polegar sair antes de soltar o chute).
+   * Sem joystick, o chute vai na direção da bola.
+   */
   read(): PlayerInput {
-    return { move: this.direction, kickHeld: this.kickPointer !== null };
+    const kickHeld = this.kickPointer !== null;
+    if (this.direction.x !== 0 || this.direction.y !== 0) this.aim = this.direction;
+    else if (!kickHeld) this.aim = vec();
+    return { move: this.direction, aim: this.aim, kickHeld };
   }
 
   /** Atualiza o anel do botão de chute conforme a carga (0 a 1). */
@@ -83,6 +91,7 @@ export class TouchControls {
     this.stickPointer = null;
     this.kickPointer = null;
     this.direction = vec();
+    this.aim = vec();
     this.base.hidden = true;
     this.kickButton.classList.remove('pressed');
   }

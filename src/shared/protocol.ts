@@ -1,10 +1,10 @@
 import type { MatchEvent, MatchState, Side } from '../game/match';
 
-/** Entrada compacta de um tick: [seq, x, y, chute]. x e y vão de -1 a 1. */
-export type InputFrame = [seq: number, x: number, y: number, kick: 0 | 1];
+/** Entrada compacta de um tick: [seq, x, y, chute, miraX, miraY]. Tudo de -1 a 1. */
+export type InputFrame = [seq: number, x: number, y: number, kick: 0 | 1, aimX: number, aimY: number];
 
-/** Última entrada aplicada pelo servidor a cada jogador: [x, y, chute]. */
-export type AppliedInput = [x: number, y: number, kick: 0 | 1];
+/** Última entrada aplicada pelo servidor a cada jogador: [x, y, chute, miraX, miraY]. */
+export type AppliedInput = [x: number, y: number, kick: 0 | 1, aimX: number, aimY: number];
 
 export type RoomStatus = 'waiting' | 'countdown' | 'playing' | 'paused' | 'ended';
 
@@ -49,10 +49,12 @@ const isFiniteNumber = (value: unknown): value is number => typeof value === 'nu
 const clampUnit = (value: number): number => Math.max(-1, Math.min(1, value));
 
 const parseFrame = (raw: unknown): InputFrame | null => {
-  if (!Array.isArray(raw) || raw.length !== 4) return null;
-  const [seq, x, y, kick] = raw;
-  if (!Number.isInteger(seq) || seq < 0 || !isFiniteNumber(x) || !isFiniteNumber(y)) return null;
-  return [seq, clampUnit(x), clampUnit(y), kick ? 1 : 0];
+  // Quadros de 4 posições (sem mira) vêm de clientes antigos: chutam na direção da bola.
+  if (!Array.isArray(raw) || (raw.length !== 4 && raw.length !== 6)) return null;
+  const [seq, x, y, kick, aimX = 0, aimY = 0] = raw;
+  if (!Number.isInteger(seq) || seq < 0) return null;
+  if (![x, y, aimX, aimY].every(isFiniteNumber)) return null;
+  return [seq, clampUnit(x), clampUnit(y), kick ? 1 : 0, clampUnit(aimX), clampUnit(aimY)];
 };
 
 const MAX_FRAMES_PER_MESSAGE = 16;

@@ -29,10 +29,14 @@ export const ROOM_TIMINGS = {
   maxQueuedInputs: 6,
 } as const;
 
-const NEUTRAL_INPUT: AppliedInput = [0, 0, 0];
+const NEUTRAL_INPUT: AppliedInput = [0, 0, 0, 0, 0];
 const SIDES: Side[] = [0, 1];
 
-const toPlayerInput = ([x, y, kick]: AppliedInput): PlayerInput => ({ move: vec(x, y), kickHeld: kick === 1 });
+const toPlayerInput = ([x, y, kick, aimX, aimY]: AppliedInput): PlayerInput => ({
+  move: vec(x, y),
+  aim: vec(aimX, aimY),
+  kickHeld: kick === 1,
+});
 
 const createSlot = (): Slot => ({
   token: randomBytes(12).toString('hex'),
@@ -206,7 +210,7 @@ export class Room {
       const frame = slot.queue.shift();
       if (frame) {
         slot.ack = frame[0];
-        slot.lastInput = [frame[1], frame[2], frame[3]];
+        slot.lastInput = [frame[1], frame[2], frame[3], frame[4], frame[5]];
       }
       return toPlayerInput(slot.lastInput);
     }) as [PlayerInput, PlayerInput];
