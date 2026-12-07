@@ -8,10 +8,18 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "start": "tsx src/server/index.ts",
+    "test": "tsx --test test/*.test.ts"
   },
   "devDependencies": {
-    "vite": "^8.4.0",
-    "typescript": "^7.0.2"
+    "@types/node": "^26.6.11",
+    "@types/ws": "^8.18.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
+  },
+  "dependencies": {
+    "tsx": "^4.23.15",
+    "ws": "^8.23.1"
   }
 }

@@ -2,15 +2,106 @@
 <html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0d1b14" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>GoalFC</title>
     <style>
-      html, body { margin: 0; height: 100%; background: #0d1b14; overflow: hidden; }
-      canvas { display: block; width: 100vw; height: 100vh; }
+      html, body {
+        margin: 0; height: 100%; background: #0d1b14; overflow: hidden;
+        font-family: system-ui, sans-serif; color: #f5f5f4;
+        -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+        overscroll-behavior: none; touch-action: none;
+      }
+      canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; }
+
+      #panel {
+        position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+        width: min(360px, calc(100vw - 32px)); max-height: calc(100dvh - 24px); overflow: auto;
+        box-sizing: border-box; padding: 24px; border-radius: 16px;
+        background: rgba(13, 27, 20, 0.94); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+        display: flex; flex-direction: column; gap: 12px; text-align: center; touch-action: auto;
+      }
+      #panel[hidden] { display: none; }
+      #panel.bottom {
+        top: auto; bottom: max(12px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+        width: min(520px, calc(100vw - 260px)); min-width: 280px; padding: 12px 16px;
+        flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 12px;
+      }
+      #panel.bottom p { flex-basis: 100%; }
+      #panel.bottom .btn.primary { flex: 1; }
+      #panel h1 { margin: 0; font-size: 40px; letter-spacing: 1px; }
+      #panel p { margin: 0; }
+      .muted { color: #a8b5ad; }
+      .small { font-size: 14px; }
+      .notice { color: #fca5a5; }
+      .pulse { animation: pulse 1.6s ease-in-out infinite; }
+      @keyframes pulse { 50% { opacity: 0.4; } }
+      .row { display: flex; gap: 8px; }
+      .btn {
+        font: 600 17px system-ui, sans-serif; border: 0; border-radius: 10px; padding: 13px 16px;
+        cursor: pointer; transition: transform 0.1s, opacity 0.2s; min-height: 48px;
+      }
+      .btn:active { transform: scale(0.97); }
+      .btn:disabled { opacity: 0.55; cursor: default; }
+      .btn.primary { background: #22c55e; color: #052e16; }
+      .btn.secondary { background: #1f3b2c; color: #f5f5f4; }
+      .btn.link { background: transparent; color: #a8b5ad; text-decoration: underline; }
+      .code-input {
+        flex: 1; min-width: 0; font: 700 22px ui-monospace, monospace; letter-spacing: 6px; text-align: center;
+        border-radius: 10px; border: 2px solid #1f3b2c; background: #0a1510; color: #f5f5f4; text-transform: uppercase;
+      }
+      .room-code { font: 800 56px ui-monospace, monospace; letter-spacing: 10px; color: #facc15; }
+      .room-link { font-size: 13px; color: #a8b5ad; word-break: break-all; user-select: all; -webkit-user-select: all; }
+
+      #exit {
+        position: fixed; top: max(10px, env(safe-area-inset-top)); left: max(10px, env(safe-area-inset-left));
+        font: 600 14px system-ui, sans-serif; color: #f5f5f4; background: rgba(0, 0, 0, 0.35);
+        border: 0; border-radius: 8px; padding: 8px 12px; cursor: pointer;
+      }
+      #exit[hidden] { display: none; }
+
+      #touch[hidden] { display: none; }
+      .stick-zone { position: fixed; left: 0; top: 0; bottom: 0; width: 55vw; touch-action: none; }
+      .stick-base {
+        position: fixed; left: -60px; top: -60px; width: 120px; height: 120px; border-radius: 50%;
+        background: rgba(255, 255, 255, 0.12); border: 2px solid rgba(255, 255, 255, 0.35); pointer-events: none;
+      }
+      .stick-base[hidden] { display: none; }
+      .stick-knob {
+        position: absolute; left: 32px; top: 32px; width: 56px; height: 56px; border-radius: 50%;
+        background: rgba(255, 255, 255, 0.75);
+      }
+      .kick-button {
+        --charge: 0;
+        position: fixed; right: max(28px, env(safe-area-inset-right)); bottom: max(28px, env(safe-area-inset-bottom));
+        width: 104px; height: 104px; border-radius: 50%; border: 0; touch-action: none;
+        font: 800 16px system-ui, sans-serif; color: #fff; letter-spacing: 1px;
+        background:
+          radial-gradient(circle, rgba(239, 68, 68, 0.75) 58%, transparent 60%),
+          conic-gradient(#facc15 calc(var(--charge) * 360deg), rgba(255, 255, 255, 0.2) 0);
+      }
+      .kick-button.pressed { transform: scale(0.94); }
+
+      #rotate-hint {
+        display: none; position: fixed; left: 0; right: 0; top: max(56px, env(safe-area-inset-top));
+        text-align: center; font-size: 14px; color: #a8b5ad; pointer-events: none;
+      }
+      @media (orientation: portrait) and (pointer: coarse) { #rotate-hint { display: block; } }
     </style>
   </head>
   <body>
     <canvas id="game"></canvas>
+    <div id="touch" hidden>
+      <div class="stick-zone">
+        <div class="stick-base" hidden><div class="stick-knob"></div></div>
+      </div>
+      <button class="kick-button" type="button">CHUTE</button>
+    </div>
+    <button id="exit" type="button" hidden>Sair</button>
+    <div id="rotate-hint">Gire o celular para jogar deitado</div>
+    <div id="panel" hidden></div>
     <script type="module" src="/src/client/main.ts"></script>
   </body>
 </html>
